@@ -96,18 +96,5 @@
     document.getElementById('reloadBtn').onclick = () => location.reload();
 </script>
 
-<script>
-// Phát hiện chế độ auto-skip từ URL query (extension sẽ append ?autoskip=1)
-window.AUTOSKIP = new URLSearchParams(window.location.search).has('autoskip');
-console.log('[1688 PRO] Auto-skip missing data:', window.AUTOSKIP);
-
-if (window.AUTOSKIP) {
-    // Ẩn một số phần không cần khi chạy tự động (tùy chọn)
-    document.querySelector('.mode-selector')?.style.display = 'none';
-    document.querySelector('#rawInput')?.setAttribute('readonly', '');
-    document.getElementById('fixDataModal')?.remove();  // Xóa modal để chắc chắn không hiện
-}
-</script>
-
 </body>
 </html>

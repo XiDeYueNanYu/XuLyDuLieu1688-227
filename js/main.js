@@ -7,10 +7,6 @@ import { mode2 } from './modes/mode2.js';
 import { mode3 } from './modes/mode3.js';
 import { mode4 } from './modes/mode4.js'; // 1. Import thêm Mode 4
 
-// ===== AUTO-SKIP MODE (bật khi URL có ?autoskip=1) =====
-const AUTOSKIP = new URLSearchParams(window.location.search).has('autoskip');
-console.log('[1688 PRO v11] Auto-skip missing data mode:', AUTOSKIP);
-
 const allModes = { mode1, mode2, mode3, mode4 }; // 2. Thêm vào danh sách
 let currentModeId = 'mode1';
 
@@ -45,16 +41,8 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             // Xử lý thiếu dữ liệu bằng Modal gốc của bạn
-            // Xử lý missing data theo chế độ
-let fixedProducts;
-if (AUTOSKIP) {
-    fixedProducts = products.filter(p => !p.isMissing);
-} else if (products.some(p => p.isMissing)) {
-    fixedProducts = await showFixModal(products);
-    if (!fixedProducts) return;  // người dùng cancel modal
-} else {
-    fixedProducts = products;
-}
+            let fixedProducts = products.some(p => p.isMissing) ? await showFixModal(products) : products;
+            if (!fixedProducts) return;
 
             const updatedFullText = rebuildRawData(originalValue, fixedProducts);
             rawInput.value = updatedFullText;
@@ -136,40 +124,14 @@ function detectModeLogic(text) {
 
 async function handleMainProcess() {
     const rawInput = document.getElementById('rawInput');
-let { products, globalUrl } = analyzeData(rawInput.value);
+    let { products, globalUrl } = analyzeData(rawInput.value);
+    if (products.length === 0) return UIManager.showToast("❌ Không tìm thấy SP!");
 
-if (products.length === 0) {
-    UIManager.showToast("❌ Không tìm thấy SP!");
-    return;
-}
+    let fixedProducts = products.some(p => p.isMissing) ? await showFixModal(products) : products;
+    if (!fixedProducts) return;
 
-// Xử lý missing data theo chế độ
-let fixedProducts;
-if (AUTOSKIP) {
-    fixedProducts = products.filter(p => !p.isMissing);
-} else if (products.some(p => p.isMissing)) {
-    fixedProducts = await showFixModal(products);
-    if (!fixedProducts) return;  // cancel modal
-} else {
-    fixedProducts = products;
-}
-
-const updatedFullText = rebuildRawData(rawInput.value, fixedProducts);
-rawInput.value = updatedFullText;
-
-// Nhận diện Mode thông minh (giữ nguyên)
-const detectedId = detectModeLogic(updatedFullText);
-if (detectedId) {
-    currentModeId = detectedId;
-    UIManager.updateModeUI(currentModeId, allModes[currentModeId].name);
-    UIManager.renderDynamicFields(allModes[currentModeId]);
-    UIManager.showToast(`🤖 AI Nhận diện: ${allModes[currentModeId].name}`);
-}
-
-// Execute mode và render (giữ nguyên)
-const uiInputs = UIManager.getInputs();
-const processedProducts = allModes[currentModeId].execute(updatedFullText, uiInputs);
-renderResults(processedProducts, globalUrl);
+    const updatedText = rebuildRawData(rawInput.value, fixedProducts);
+    rawInput.value = updatedText;
     
     const processed = allModes[currentModeId].execute(updatedText, UIManager.getInputs());
     renderResults(processed, globalUrl);
@@ -219,44 +181,21 @@ async function handleCopy() {
 }
 
 /**
- * MODAL SỬA LỖI - Có hỗ trợ auto-skip khi chạy từ extension
+ * MODAL SỬA LỖI (Giữ nguyên 100% bản gốc của bạn)
  */
 function showFixModal(products) {
     return new Promise((resolve) => {
-        // ------------------- CHẾ ĐỘ AUTO-SKIP -------------------
-        if (AUTOSKIP) {
-            const validProducts = products.filter(p => !p.isMissing);
-            const skippedCount = products.length - validProducts.length;
-
-            if (skippedCount > 0) {
-                UIManager.showToast(`⏭ Đã tự động bỏ qua ${skippedCount} sản phẩm thiếu thông tin`);
-                console.log(`[AUTO-SKIP] Bỏ qua ${skippedCount} sản phẩm thiếu dữ liệu`);
-            }
-
-            // Nếu toàn bộ sản phẩm đều thiếu → báo đặc biệt để background biết
-            if (validProducts.length === 0) {
-                document.getElementById('outputBox').value = 
-                    "SKIPPED_ALL_MISSING\tTất cả sản phẩm thiếu dữ liệu → đã bỏ qua tự động";
-                resolve([]);  // trả về mảng rỗng → renderResults sẽ xử lý
-                return;
-            }
-
-            resolve(validProducts);
-            return;
-        }
-
-        // ------------------- CHẾ ĐỘ THỦ CÔNG (modal) -------------------
         const modal = document.getElementById('fixDataModal');
         const list = document.getElementById('fixDataList');
         modal.style.display = 'flex';
-
+        
         const headerHtml = `
             <div class="note-price-global">
                 <input type="checkbox" id="enableGlobalNote">
                 <label for="enableGlobalNote"> Ghi chú nhanh cho giá khuyết:</label>
                 <input type="text" id="globalNoteValue" placeholder="VD: [Chờ Mode2]...">
             </div>`;
-
+        
         list.innerHTML = headerHtml + products.map((p, idx) => {
             const isDone = !p.isMissing;
             return `
@@ -270,16 +209,8 @@ function showFixModal(products) {
 
         const gCheck = document.getElementById('enableGlobalNote');
         const gInput = document.getElementById('globalNoteValue');
-        const apply = () => { 
-            if(gCheck.checked) {
-                list.querySelectorAll('.fix-price').forEach(i => { 
-                    i.value = gInput.value || "[Chờ Mode2]"; 
-                    i.dispatchEvent(new Event('input', {bubbles:true})); 
-                });
-            }
-        };
-        gCheck.onchange = apply; 
-        gInput.oninput = apply;
+        const apply = () => { if(gCheck.checked) list.querySelectorAll('.fix-price').forEach(i => { i.value = gInput.value || "[Chờ Mode2]"; i.dispatchEvent(new Event('input', {bubbles:true})); })};
+        gCheck.onchange = apply; gInput.oninput = apply;
 
         list.querySelectorAll('input').forEach(input => {
             input.oninput = (e) => {
@@ -295,13 +226,7 @@ function showFixModal(products) {
             };
         });
 
-        document.getElementById('submitFixBtn').onclick = () => { 
-            modal.style.display = 'none'; 
-            resolve(products); 
-        };
-        document.getElementById('cancelFixBtn').onclick = () => { 
-            modal.style.display = 'none'; 
-            resolve(null); 
-        };
+        document.getElementById('submitFixBtn').onclick = () => { modal.style.display = 'none'; resolve(products); };
+        document.getElementById('cancelFixBtn').onclick = () => { modal.style.display = 'none'; resolve(null); };
     });
 }
